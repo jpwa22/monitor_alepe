@@ -1,0 +1,156 @@
+---
+title: "Monitor ALEPE"
+format:
+  html:
+    toc: false
+    number-sections: false
+    embed-resources: true
+    theme: cosmo
+    code-fold: false
+editor: visual
+---
+
+```{r}
+#| label: setup
+#| include: false
+library(dplyr)
+library(glue)
+library(gt)
+library(knitr)
+library(lubridate)
+library(readr)
+library(scales)
+library(tidyr)
+
+repo_root_candidatos <- unique(c(
+  normalizePath(".", winslash = "/", mustWork = FALSE),
+  normalizePath("..", winslash = "/", mustWork = FALSE)
+))
+
+repo_root <- repo_root_candidatos[
+  file.exists(file.path(repo_root_candidatos, "scripts", "utils_preparo.R"))
+][1]
+
+if (is.na(repo_root) || repo_root == "") {
+  stop("Não foi possível localizar a raiz do repositório para renderizar o relatório.")
+}
+
+source(file.path(repo_root, "scripts", "ig_style.R"))
+source(file.path(repo_root, "scripts", "utils_preparo.R"))
+source(file.path(repo_root, "scripts", "utils_persistencia.R"))
+
+dia_hoje <- format(today(), "%d/%m/%Y")
+base <- carregar_base_canonica(file.path(repo_root, "data", "alepe.rds"))
+contexto <- dados_relatorio_semanal(base, janela_dias = 10)
+
+alepe <- contexto$base
+df_recente <- contexto$base_recente
+df_temas <- df_recente |> separate_rows(temas, sep = "\\|")
+
+data_semana <- paste0(
+  format(contexto$data_ref, "%d/%m/%Y"),
+  " - ",
+  format(contexto$data_final, "%d/%m/%Y")
+)
+
+texto_relatorio <- file.path(repo_root, "relatorio_semanal", "relatorio.txt")
+
+texto_executivo <- if (file.exists(texto_relatorio)) {
+  read_file(texto_relatorio)
+} else {
+  "Texto executivo não encontrado. Execute `scripts/03_gerar_relatorio_llm.R` antes da renderização."
+}
+```
+
+```{r}
+#| echo: false
+knitr::include_graphics(file.path(repo_root, "relatorio_semanal", "assets", "logo_banner.png"))
+```
+
+# Informações Gerais
+
+**Data da geração:** `r dia_hoje`  
+**Período analisado:** `r data_semana`
+
+```{r}
+#| echo: false
+knitr::asis_output(texto_executivo)
+```
+
+## Proposições por eixo temático
+
+```{r}
+#| echo: false
+#| warning: false
+#| message: false
+df_temas |>
+  count(temas, sort = TRUE) |>
+  ggplot(aes(x = reorder(temas, n), y = n)) +
+  ig_style() +
+  geom_col(fill = "#0F2759") +
+  geom_text(
+    aes(label = comma_format(big.mark = ".", decimal.mark = ",")(n)),
+    hjust = -0.1,
+    color = "black",
+    size = 3.5
+  ) +
+  geom_hline(yintercept = 0, colour = "#333333") +
+  labs(x = "Eixo temático", y = "Número de proposições") +
+  coord_flip() +
+  scale_y_continuous(
+    labels = comma_format(big.mark = ".", decimal.mark = ","),
+    expand = expansion(mult = c(0, 0.2))
+  ) +
+  theme(
+    panel.grid.major.y = element_blank(),
+    panel.grid.minor.y = element_blank()
+  )
+```
+
+## Autores com mais proposições
+
+```{r}
+#| echo: false
+#| warning: false
+#| message: false
+df_recente |>
+  count(autor, sort = TRUE) |>
+  head(10) |>
+  ggplot(aes(x = reorder(autor, n), y = n)) +
+  ig_style() +
+  geom_col(fill = "#0F2759") +
+  geom_text(
+    aes(label = comma_format(big.mark = ".", decimal.mark = ",")(n)),
+    hjust = -0.1,
+    color = "black",
+    size = 3.5
+  ) +
+  geom_hline(yintercept = 0, colour = "#333333") +
+  labs(x = "Autor", y = "Número de proposições") +
+  coord_flip() +
+  scale_y_continuous(
+    labels = comma_format(big.mark = ".", decimal.mark = ","),
+    expand = expansion(mult = c(0, 0.2))
+  ) +
+  theme(
+    panel.grid.major.y = element_blank(),
+    panel.grid.minor.y = element_blank()
+  )
+```
+
+## Projetos de Lei apresentados no período
+
+```{r}
+#| echo: false
+df_recente |>
+  filter(Tipo == "Projetos") |>
+  transmute(
+    Proposição = glue::glue("[{proposicao_original}]({proposicao_link})"),
+    Data = format(data, "%d/%m/%Y"),
+    Autor = autor,
+    Temas = temas,
+    Resumo = resumo
+  ) |>
+  gt() |>
+  fmt_markdown(columns = everything())
+```
